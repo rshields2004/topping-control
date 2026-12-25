@@ -1,0 +1,42 @@
+{
+  "name": "topping-control",
+  "version": "1.1.0",
+  "description": "Standalone window for TOPPING Home WEB",
+  "main": "main.js",
+  "devDependencies": {
+    "@electron/packager": "^20.3.1",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "keywords": [],
+  "author": "Rowan Shields",
+  "license": "ISC",
+  "productName": "Topping Control",
+  "build": {
+    "appId": "com.rshields.toppingcontrol",
+    "productName": "Topping Control",
+    "files": [
+      "main.js",
+      "usb-logger-hook.js",
+      "package.json"
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "dir",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "signAndEditExecutable": false
+    }
+  },
+  "scripts": {
+    "start": "electron .",
+    "build:win": "bash scripts/build-installer.sh"
+  }
+}
