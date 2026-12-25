@@ -26,14 +26,14 @@ The installer isn't code-signed, so SmartScreen may warn the first time (More in
 ```bash
 npm install
 npm start            # run from source
-npm run build:win    # build release/Topping-Control-Setup-<version>.exe (needs NSIS / makensis)
+npm run build:win    # build release/Topping-Control-Setup-<version>.exe (needs NSIS: winget install NSIS.NSIS)
 ```
 
 ## Project layout
 - `main.js` - Electron main process (window, device permissions, menus, USB logging)
 - `usb-logger-hook.js` - script injected into the Topping page to log WebHID/WebUSB/Serial traffic
 - `installer/installer.nsi` - NSIS installer script
-- `scripts/build-installer.sh` - builds the installer
+- `scripts/build-installer.js` - builds the installer (works on Windows, macOS and Linux)
 
 ## Roadmap
 - Tray mode with DAC hardware volume control from media keys / mouse thumb wheel.

@@ -37,6 +37,6 @@
   },
   "scripts": {
     "start": "electron .",
-    "build:win": "bash scripts/build-installer.sh"
+    "build:win": "node scripts/build-installer.js"
   }
 }

@@ -53,7 +53,11 @@ Section "Install"
   ; Remove files from an older version first (keeps the folder tidy on upgrade).
   RMDir /r "$INSTDIR\locales"
   RMDir /r "$INSTDIR\resources"
+!ifdef NSIS_WIN32_MAKENSIS
+  File /r "${SRCDIR}\*.*"
+!else
   File /r "${SRCDIR}/*"
+!endif
 
   WriteUninstaller "$INSTDIR\Uninstall ${APPNAME}.exe"
 
