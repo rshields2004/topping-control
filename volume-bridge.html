@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'">
+<title>Topping Control - DAC bridge</title>
+</head>
+<body>
+<script>
+// Hidden background page that talks to the DX5 II over WebHID.
+//
+// Protocol (worked out from USB logs of TOPPING Home WEB):
+//   16-byte HID reports, report ID 0:
+//   [0..1] 22 33   header
+//   [2]    20 = write / reply, 10 = read request
+//   [3]    number of parts in this message, [4] part index
+//   [5]    71     command group (device settings)
+//   [6]    command: 02 = volume, 03 = mute, 0c = read all settings (52 parts)
+//   [7..10] 32-bit big-endian value
+//   [11..12] checksum (device fills it in; host sends 00 00 and it is accepted)
+//   [13..14] 66 77 trailer, [15] 00
+//   Volume value = attenuation in 0.5 dB steps (0 = 0 dB, 63 = -31.5 dB).
+//   In the 52-part settings dump, part 9 is the volume.
+//   The DAC sends a 02 report by itself whenever the knob changes the volume.
+
+const TOPPING_VENDOR_ID = 0x152a;
+const CMD_VOLUME = 0x02, CMD_MUTE = 0x03, CMD_READ_ALL = 0x0c;
+const SETTINGS_VOLUME_INDEX = 9;
+
+let device = null;
+let volume = null;     // attenuation units (0.5 dB)
+let muted = false;
+let connecting = false;
+
+function frame(op, cmd, value) {
+  const b = new Uint8Array(16);
+  b[0] = 0x22; b[1] = 0x33; b[2] = op; b[3] = 0x01; b[4] = 0x01; b[5] = 0x71; b[6] = cmd;
+  b[7] = (value >>> 24) & 0xff; b[8] = (value >>> 16) & 0xff; b[9] = (value >>> 8) & 0xff; b[10] = value & 0xff;
+  b[13] = 0x66; b[14] = 0x77;
+  return b;
+}
+
+function report() {
+  window.bridge.status({ connected: !!device, volume, muted, name: device ? device.productName : null });
+}
+
+async function send(bytes) {
+  if (!device) throw new Error('DAC not connected');
+  await device.sendReport(0, bytes);
+}
+
+function onInput(e) {
+  const d = new Uint8Array(e.data.buffer, e.data.byteOffset, e.data.byteLength);
+  if (d.length < 15 || d[0] !== 0x22 || d[1] !== 0x33 || d[5] !== 0x71) return;
+  const cmd = d[6];
+  const value = ((d[7] << 24) | (d[8] << 16) | (d[9] << 8) | d[10]) >>> 0;
+  if (cmd === CMD_VOLUME) {
+    volume = value; muted = false; report();
+  } else if (cmd === CMD_MUTE) {
+    muted = value === 1; report();
+  } else if (cmd === CMD_READ_ALL && d[4] === SETTINGS_VOLUME_INDEX && d[3] > SETTINGS_VOLUME_INDEX) {
+    volume = value; report();
+  }
+}
+
+// Pick the DX5 II's control interface (vendor-defined channel with an output report),
+// not its media-keys interface.
+function isControlInterface(dev) {
+  return dev.vendorId === TOPPING_VENDOR_ID &&
+    (dev.collections || []).some((c) => (c.outputReports || []).length > 0);
+}
+
+async function connect() {
+  if (device || connecting) return;
+  connecting = true;
+  try {
+    const devices = await navigator.hid.getDevices();
+    const dev = devices.find(isControlInterface);
+    if (!dev) { report(); return; }
+    if (!dev.opened) await dev.open();
+    dev.addEventListener('inputreport', onInput);
+    device = dev;
+    report();
+    await send(frame(0x10, CMD_READ_ALL, 0));   // ask for current settings (includes volume)
+  } catch (err) {
+    window.bridge.log('connect failed: ' + err);
+    device = null; report();
+  } finally {
+    connecting = false;
+  }
+}
+
+navigator.hid.addEventListener('disconnect', (e) => {
+  if (device && e.device === device) { device = null; volume = null; report(); }
+});
+navigator.hid.addEventListener('connect', () => setTimeout(connect, 500));
+setInterval(connect, 3000);   // keep trying in case the DAC was off or unplugged
+connect();
+
+window.bridge.onCommand(async (c) => {
+  try {
+    if (!device) { await connect(); if (!device) return; }
+    if (c.type === 'setVolume') {
+      const v = Math.max(c.min, Math.min(c.max, Math.round(c.value)));
+      volume = v; muted = false; report();
+      await send(frame(0x20, CMD_VOLUME, v));
+    } else if (c.type === 'step') {
+      if (volume == null) { await send(frame(0x10, CMD_READ_ALL, 0)); return; }
+      // "Up" = louder = less attenuation. Never go louder than the limit (c.min).
+      if (c.delta > 0 && volume <= c.min) { report(); return; }
+      const v = Math.max(c.min, Math.min(c.max, volume - c.delta));
+      if (v === volume && !muted) { report(); return; }
+      volume = v; muted = false; report();
+      await send(frame(0x20, CMD_VOLUME, v));
+    } else if (c.type === 'toggleMute') {
+      muted = !muted; report();
+      await send(frame(0x20, CMD_MUTE, muted ? 1 : 0));
+    } else if (c.type === 'refresh') {
+      await send(frame(0x10, CMD_READ_ALL, 0));
+    }
+  } catch (err) {
+    window.bridge.log('command failed: ' + err);
+  }
+});
+</script>
+</body>
+</html>

@@ -43,12 +43,21 @@ const makensis = findMakensis();
 run('npx', ['electron-builder', '--win', 'dir', '--x64'], { shell: isWin });
 fs.rmSync(path.join(unpacked, 'resources', 'app-update.yml'), { force: true });
 
+// 1b. Put our icon and version details on the .exe (pure JavaScript, no Wine needed).
+run(process.execPath, [
+  path.join(root, 'scripts', 'set-exe-resources.js'),
+  path.join(unpacked, 'Topping Control.exe'),
+  path.join(root, 'assets', 'icon.ico'),
+  version,
+]);
+
 // 2. Wrap it in a per-user NSIS installer.
 run(makensis, [
   '-V2',
   `-DVERSION=${version}`,
   `-DSRCDIR=${unpacked}`,
   `-DOUTFILE=${outFile}`,
+  `-DICON=${path.join(root, 'assets', 'icon.ico')}`,
   path.join(root, 'installer', 'installer.nsi'),
 ]);
 
